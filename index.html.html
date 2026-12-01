@@ -1,0 +1,1299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Accra Runner - CSSD 315</title>
+<style>
+body{margin:0;overflow:hidden}
+#info{position:fixed;top:8px;left:10px;color:#fff;font:14px monospace;text-shadow:0 1px 2px #000;white-space:pre}
+
+#gameOver{display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);color:#fff;
+  align-items:center;justify-content:center;text-align:center;font-family:Arial,sans-serif;z-index:5}
+#gameOver .panel{background:#202020;padding:28px 34px;border:2px solid #fcd116;border-radius:14px;min-width:240px}
+#gameOver h1{margin:0 0 10px;color:#fcd116}
+#gameOver button{margin-top:14px;padding:11px 22px;border:0;border-radius:7px;background:#fcd116;
+  color:#222;font-weight:bold;font-size:16px;cursor:pointer}
+#dbg{position:fixed;bottom:44px;left:10px;display:flex;gap:6px;flex-wrap:wrap;z-index:6}
+#dbg button{padding:7px 10px;border:0;border-radius:6px;background:rgba(0,0,0,.65);color:#fff;font:13px sans-serif;cursor:pointer}
+#title{position:fixed;inset:0;background:rgba(0,0,0,.62);color:#fff;display:flex;align-items:center;justify-content:center;
+  text-align:center;font-family:Arial,sans-serif;z-index:7;cursor:pointer}
+#title .panel{background:#202020;padding:26px 34px;border:2px solid #fcd116;border-radius:14px;max-width:420px}
+#title h1{margin:0 0 4px;color:#fcd116;font-size:38px}
+#title p{margin:8px 0;line-height:1.5}
+#title .small{font-size:13px;color:#bbb}
+#title button{margin-top:10px;padding:12px 30px;border:0;border-radius:7px;background:#fcd116;color:#222;font-weight:bold;font-size:18px;cursor:pointer}
+html,body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{touch-action:none}
+#touch{display:none;position:fixed;left:0;right:0;bottom:0;z-index:6;justify-content:space-between;align-items:flex-end;
+  padding:0 14px calc(14px + env(safe-area-inset-bottom));pointer-events:none}
+body.touch #touch{display:flex}
+body.touch #help{display:none}
+#touch .pad{display:flex;gap:12px;pointer-events:auto}
+#touch .col{flex-direction:column}
+#touch button{width:68px;height:68px;border-radius:50%;border:2px solid rgba(255,255,255,.65);background:rgba(0,0,0,.45);
+  color:#fff;font-size:26px;touch-action:none;-webkit-tap-highlight-color:transparent}
+#touch button:active{background:rgba(252,209,22,.75);color:#222}
+#dbgToggle{display:none}
+body.touch #dbgToggle{display:block;position:fixed;right:10px;top:10px;z-index:6;width:42px;height:42px;border:0;border-radius:8px;
+  background:rgba(0,0,0,.55);color:#fff;font-size:20px}
+#perf{display:none;position:fixed;left:10px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,.78);color:#fff;
+  font:12px monospace;padding:10px 12px;border-radius:8px;z-index:8;white-space:pre;pointer-events:none}
+@media (max-width:700px){#info{font-size:11px}#hud{font-size:15px}}
+</style>
+</head>
+<body>
+<div id="info"></div>
+<div id="dbg"><button id="bView"></button><button id="bFlat"></button><button id="bCull"></button><button id="bLod"></button><button id="bPerf"></button><button id="bQual"></button><button id="bMusic"></button><button id="bSfx"></button></div>
+<div id="touch">
+  <div class="pad"><button id="tLeft">&#9664;</button><button id="tRight">&#9654;</button></div>
+  <div class="pad col"><button id="tJump">&#9650;</button><button id="tSlide">&#9660;</button></div>
+</div>
+<button id="dbgToggle">&#9776;</button>
+<pre id="perf"></pre>
+<div id="credit" style="position:fixed;right:10px;bottom:10px;color:#fff;font:12px sans-serif;text-shadow:0 1px 2px #000;z-index:6"></div>
+<div id="title"><div class="panel">
+  <h1>ACCRA RUNNER</h1>
+  <p>A Makola market street runner</p>
+  <p>Left / Right or A / D: change lane<br>Up / W / Space: jump<br>Down / S: slide<br>On a phone: swipe</p>
+  <p>Collect the Ghana coins. Jump the crates and barriers, slide under the pure-water stall, and change lane for the trotros.</p>
+  <button id="startButton">Start</button>
+  <p class="small">Press Space or tap to start. M = music, N = sound effects</p>
+</div></div>
+<div id="gameOver"><div class="panel"><h1>GAME OVER</h1><div id="finalScore">Score: 0</div><button id="restartButton">Play Again</button></div></div>
+<div id="help" style="position:fixed;bottom:10px;width:100%;text-align:center;color:#fff;font:16px sans-serif;text-shadow:0 1px 3px #000">Left / Right = change lane &nbsp;|&nbsp; Up / W / Space = jump over crates &nbsp;|&nbsp; Down / S = slide under overhead bars &nbsp;|&nbsp; trotros are too tall: change lane</div>
+
+<!-- The importmap now also lists "three/addons/" because props.js uses a helper from there -->
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+
+<script type="module">import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';      // STEP 10: reads .glb files exported from Blender
+
+// ===== PART 1: recipes (props.js pasted in) =====
+// props.js - all the "recipes" for things on the street, kept in ONE shared file.
+// Every step from now on imports what it needs from here.
+
+// ---------- Colours ----------
+const WOOD = 0xc9803f, GOLD = 0xfcd116, DARK = 0x333333, WHITE = 0xeeeeee, GLASS = 0x2b3a4a;
+const SILVER = 0xc0c0c0, SKIN = 0x3a1f12, LEAF = 0x2e8b3a, TERRA = 0xb5532f;
+const YELLOW = 0xf2c418, BLUE = 0x2f6fd6, TEAL = 0x27a6a0, RED = 0xd93a3a;
+const UMB   = [0xf28a2e, 0x2f6fd6, 0xf2c418, 0xe86aa8, 0xd93a3a, 0x3bb273];   // umbrella / clothes colours
+const WALLS = [0xe8c065, 0xf0a868, 0xd9825b, 0xf2d08a, 0xe9b44c];             // ochre and peach walls
+const SIGNS = ['PROVISIONS', 'CHOP BAR', 'PHARMACY', 'ELECTRONICS', 'COMMERCIAL BANK', 'FABRICS', 'BOOKSHOP'];
+
+// ---------- Part makers ----------
+const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+const at = (m, x, y, z) => { m.position.set(x, y, z); return m; };
+const mkBox  = (w, h, d, c, x, y, z) => at(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)), x, y, z);
+const mkCyl  = (rt, rb, h, s, c, x, y, z) => at(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, s), mat(c)), x, y, z);
+const mkCone = (r, h, s, c, x, y, z) => at(new THREE.Mesh(new THREE.ConeGeometry(r, h, s), mat(c)), x, y, z);
+const mkBall = (r, c, x, y, z) => at(new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), mat(c)), x, y, z);
+function group(...parts) { const g = new THREE.Group(); parts.forEach(p => g.add(p)); return g; }
+
+// NEW: a sign with words. We draw the text on a small canvas, then use it as a sticker on a flat panel.
+const signCache = {};
+function mkSign(text, w, h, bg = '#ffffff', fg = '#222222') {
+  const key = text + bg;
+  if (!signCache[key]) {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = bg; g.fillRect(0, 0, 512, 128);
+    g.fillStyle = fg; g.font = 'bold 58px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, 256, 68, 480);
+    signCache[key] = new THREE.CanvasTexture(c);
+    signCache[key].colorSpace = THREE.SRGBColorSpace;
+  }
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: signCache[key] }));
+}
+
+// NEW: a striped umbrella. The cone has 8 triangles; we colour them alternately.
+function mkUmbrella(c1, c2) {
+  const g = new THREE.ConeGeometry(1.3, 0.55, 8).toNonIndexed();
+  const col = [];
+  for (let t = 0; t < g.attributes.position.count / 3; t++) {
+    const c = new THREE.Color(t % 2 ? c2 : c1);
+    for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+}
+
+// ---------- Recipes ----------
+function makeStall(c1, c2) {
+  const u = mkUmbrella(c1, c2); u.position.set(0, 2.5, 0);
+  return group(
+    mkCyl(0.04, 0.04, 2.3, 5, DARK, 0, 1.15, 0), u,
+    mkBox(1.6, 0.7, 1.1, WOOD, 0, 0.35, 0),
+    mkBall(0.17, RED, -0.5, 0.82, 0.1), mkBall(0.17, 0xf28a2e, 0, 0.82, 0.25), mkBall(0.17, 0x3bb273, 0.5, 0.82, 0.1)
+  );
+}
+
+function makeVendor(top, skirt) {
+  return group(
+    mkBox(0.32, 0.7, 0.2, skirt, 0, 0.35, 0), mkBox(0.4, 0.5, 0.24, top, 0, 0.95, 0),
+    mkBall(0.13, SKIN, 0, 1.4, 0), mkCyl(0.3, 0.22, 0.12, 8, SILVER, 0, 1.62, 0), mkBall(0.2, 0xf28a2e, 0, 1.74, 0)
+  );
+}
+
+// A shop building: ochre walls, a pyramid terracotta roof, an awning, a text sign, windows
+function makeBuilding(wall, h, awning, text) {
+  const awn = mkBox(5, 0.1, 1.2, awning, 0, 2.6, 2.9);
+  awn.rotation.x = 0.35;
+  const roof = mkCone(3.7, 1.6, 4, TERRA, 0, h + 0.8, 0);
+  roof.rotation.y = Math.PI / 4;                                  // turn the 4-sided cone so it fits the walls
+  const sign = mkSign(text, 3.4, 0.85); sign.position.set(0, 3.45, 2.53);
+  const parts = [mkBox(5, h, 5, wall, 0, h / 2, 0), awn, roof, sign];
+  for (let y = 4.4; y < h - 1; y += 3)
+    for (const x of [-1.5, 0, 1.5]) parts.push(mkBox(0.9, 1.1, 0.1, GLASS, x, y, 2.52));
+  return group(...parts);
+}
+
+// The round landmark building (like the one in your photo)
+function makeLandmark() {
+  const parts = [
+    mkCyl(4, 4, 3, 12, 0xe3b23c, 0, 1.5, 0),                     // yellow ground floor
+    mkCyl(4, 4, 5, 12, 0xb5483a, 0, 5.5, 0),                     // red-brown upper floors
+    mkCone(4.7, 2.2, 12, TERRA, 0, 9.1, 0)                       // terracotta roof
+  ];
+  for (let k = 0; k < 12; k++) {                                  // arched windows around the building
+    const a = k * Math.PI / 6;
+    const w = mkBox(0.8, 1.4, 0.15, GLASS, Math.sin(a) * 4.0, 5.2, Math.cos(a) * 4.0);
+    w.rotation.y = a;
+    parts.push(w);
+  }
+  const sign = mkSign('MAKOLA', 3.6, 0.9, '#b5483a', '#ffffff');
+  sign.position.set(4.12, 7.4, 0); sign.rotation.y = Math.PI / 2; // face the road
+  parts.push(sign);
+  return group(...parts);
+}
+
+// A trotro. Give it any colour!
+function makeTrotro(color) {
+  const g = group(
+    mkBox(1.9, 1.3, 4.5, color, 0, 0.95, 0),
+    mkBox(1.92, 0.2, 4.52, 0x222222, 0, 0.5, 0),                  // dark stripe
+    mkBox(1.86, 0.65, 4.0, GLASS, 0, 1.6, 0),                      // windows
+    mkBox(1.9, 0.12, 4.4, color, 0, 1.95, 0),                      // roof
+    mkBox(1.9, 0.25, 0.2, DARK, 0, 0.3, 2.3)                       // bumper
+  );
+  [[-1, 1.5], [1, 1.5], [-1, -1.5], [1, -1.5]].forEach(([s, z]) => {
+    const w = mkCyl(0.38, 0.38, 0.25, 10, DARK, s * 0.95, 0.38, z);
+    w.rotation.z = Math.PI / 2; g.add(w);
+  });
+  return g;
+}
+
+function makeCrate() { return group(mkBox(1.2, 1, 1.2, WOOD, 0, 0.5, 0), mkBox(1.24, 0.12, 1.24, DARK, 0, 0.5, 0)); }
+
+function makeHandcart() {
+  const g = group(
+    mkBox(1.6, 0.15, 1.1, WOOD, 0, 0.7, 0), mkBox(1.2, 0.5, 0.8, RED, 0, 1.0, 0),
+    mkBox(0.06, 0.06, 1.2, DARK, -0.55, 0.9, 0.9), mkBox(0.06, 0.06, 1.2, DARK, 0.55, 0.9, 0.9)
+  );
+  [-1, 1].forEach(s => { const w = mkCyl(0.4, 0.4, 0.1, 10, DARK, s * 0.85, 0.4, 0); w.rotation.z = Math.PI / 2; g.add(w); });
+  return g;
+}
+
+// NEW: a palm tree: tall trunk + 6 leaves spread around the top
+function makePalm() {
+  const g = group(mkCyl(0.12, 0.2, 4.5, 6, 0x8a6a3d, 0, 2.25, 0));
+  for (let k = 0; k < 6; k++) {
+    const arm = group(mkBox(2.2, 0.06, 0.45, LEAF, 1.1, 0, 0));
+    arm.rotation.z = -0.35;                                       // droop the leaf
+    const wrap = group(arm);
+    wrap.rotation.y = k * Math.PI / 3;                            // spread leaves around
+    wrap.position.y = 4.5;
+    g.add(wrap);
+  }
+  return g;
+}
+
+// NEW: a cloud = a few white balls squashed flat
+function makeCloud() {
+  const g = group(mkBall(4, 0xffffff, 0, 0, 0), mkBall(3, 0xffffff, 4, -0.5, 0), mkBall(3.2, 0xffffff, -4, -0.5, 0));
+  g.scale.set(1.4, 0.55, 1);
+  return g;
+}
+
+
+// ---------- NEW: bake() merges many small parts into ONE mesh ----------
+// Without it, a kiosk made of 12 boxes costs 12 "draw calls" (12 trips from the CPU to the graphics card).
+// After bake() it costs 1. Fewer draw calls = faster game (the brief asks us to show this).
+// Call bake() on a fresh recipe BEFORE you move or turn it.
+const BAKED = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+// The coin has flat decals (the star, the eagle wings...), so its merged shape must show BOTH sides of a face.
+const BAKED_DOUBLE = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+BAKED_DOUBLE.userData.keepSide = true;
+function bake(g, material = BAKED) {
+  g.updateMatrixWorld(true);
+  const geos = [], keep = [];
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    if (o.material.map) { keep.push(o); return; }              // text signs stay separate (they use a picture)
+    const geo = o.geometry.clone().toNonIndexed();
+    geo.deleteAttribute('uv');
+    geo.applyMatrix4(o.matrixWorld);                           // move the parts to where they sit inside the group
+    if (!geo.attributes.color) {                               // store each part's colour inside the shape itself
+      const c = o.material.color, n = geo.attributes.position.count, arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+      geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    }
+    geos.push(geo);
+  });
+  const out = new THREE.Group();
+  out.add(new THREE.Mesh(mergeGeometries(geos), material));
+  keep.forEach(s => out.add(s));
+  return out;
+}
+
+// ===== PART 2: the runner (player.js pasted in) =====
+// player.js - the runner character.
+// For now it is built from simple shapes (a stand-in). Later we replace it with your Blender model.
+
+const GREEN = 0x006b3f, HAIR = 0x111111, PWHITE = 0xffffff;
+
+// A limb (arm or leg) is a group whose origin is the JOINT (hip or shoulder).
+// Turning the group swings the whole limb around that joint, like a real arm or leg.
+function limb(x, y, parts) {
+  const g = group(...parts);
+  g.position.set(x, y, 0);
+  return g;
+}
+
+function makePlayer() {
+  // The body, head, hair and face. The character faces -Z (down the road, away from the camera).
+  const body = group(
+    mkBox(0.42, 0.48, 0.24, GOLD, 0, 1.28, 0),            // gold shirt
+    mkBox(0.38, 0.2, 0.24, GREEN, 0, 1.0, 0),             // green shorts
+    mkBall(0.16, SKIN, 0, 1.68, 0),                       // head
+    mkBox(0.34, 0.1, 0.34, HAIR, 0, 1.84, 0),             // hair
+    mkBox(0.05, 0.05, 0.03, PWHITE, -0.06, 1.7, -0.15),    // left eye
+    mkBox(0.05, 0.05, 0.03, PWHITE, 0.06, 1.7, -0.15),     // right eye
+    mkBox(0.05, 0.06, 0.05, SKIN, 0, 1.65, -0.17)         // nose
+  );
+
+  // Legs hang from the hips (y = 0.95). Each has skin, green shorts and a white shoe.
+  const legs = [-1, 1].map(s => limb(s * 0.11, 0.95, [
+    mkBox(0.14, 0.93, 0.14, SKIN, 0, -0.47, 0),
+    mkBox(0.16, 0.3, 0.16, GREEN, 0, -0.15, 0),
+    mkBox(0.15, 0.08, 0.28, PWHITE, 0, -0.9, -0.06)
+  ]));
+
+  // Arms hang from the shoulders (y = 1.42). Each has skin and a gold sleeve.
+  const arms = [-1, 1].map(s => limb(s * 0.27, 1.42, [
+    mkBox(0.09, 0.55, 0.09, SKIN, 0, -0.3, 0),
+    mkBox(0.12, 0.24, 0.12, GOLD, 0, -0.12, 0)
+  ]));
+
+  const root = group(body, ...legs, ...arms);
+  return { root, legs, arms };
+}
+
+// Swing the legs and arms like a run cycle. t = time in seconds, speed = how fast the road moves.
+function animateRun(p, t, speed) {
+  const r = (8 + speed * 0.25) * t;                       // faster road = faster legs
+  p.root.rotation.x = 0;                                  // stand upright (the slide tilts the body)
+  const s = Math.sin(r);
+  p.legs[0].rotation.x = s * 0.9;                         // left leg swings forward as...
+  p.legs[1].rotation.x = -s * 0.9;                        // ...right leg swings back
+  p.arms[0].rotation.x = -s * 0.9;                        // arms swing opposite to the legs
+  p.arms[1].rotation.x = s * 0.9;
+  p.root.position.y = Math.abs(Math.cos(r)) * 0.06;       // a small bounce with every step
+}
+
+// NEW: the jump pose. One knee comes up, both arms reach for the sky.
+function poseJump(p) {
+  p.root.rotation.x = 0;
+  p.legs[0].rotation.x = 1.0;
+  p.legs[1].rotation.x = -0.3;
+  p.arms[0].rotation.x = p.arms[1].rotation.x = 2.6;
+}
+
+// NEW: the slide pose. The whole body tips back and the legs point forward.
+function poseSlide(p) {
+  p.root.rotation.x = 1.25;
+  p.legs[0].rotation.x = p.legs[1].rotation.x = 0.3;
+  p.arms[0].rotation.x = p.arms[1].rotation.x = 0.6;
+}
+
+// ===== PART 3: the game =====
+
+
+// ================= SETTINGS: change these numbers to change how the game feels =================
+const START_SPEED = 18;      // how fast the street moves at the start
+const MAX_SPEED   = 46;      // the fastest it ever gets
+const SPEED_UP    = 1;     // how quickly it speeds up (bigger = faster)
+const JUMP_POWER  = 14;       // push upward when you jump.  Jump height = JUMP_POWER x JUMP_POWER / (2 x GRAVITY)
+const GRAVITY     = 50;      // how hard gravity pulls you down (bigger = shorter, snappier jump)
+const FAST_FALL   = 16;      // how fast you drop if you press down in the air
+const SLIDE_TIME  = 0.7;     // seconds a slide lasts
+const LANE_SMOOTH = 12;      // how quickly you slide between lanes (bigger = snappier)
+const COIN_VALUE  = 5;       // points you get for each coin
+const LOD_DIST    = 30;      // beyond this distance, buildings, stalls and palms switch to a simpler shape
+const TROTRO_CHANCE = 0.6;    // chance that an obstacle is a trotro (0 = never, 1 = always). The other three share the rest equally.
+const DOUBLE_CHANCE   = 0.4;   // chance that a row blocks TWO lanes instead of one (it never blocks all three)
+const OBSTACLE_GAP_MIN = 26;  // the least distance (metres) between one row of obstacles and the next
+const OBSTACLE_GAP_VAR = 12;  // a random extra distance on top, so the rows are not perfectly regular
+// ===============================================================================================
+
+// ---------- Basics ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x6fb7f0);
+scene.fog = new THREE.Fog(0xcfe6f7, 45, 115);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 200);
+camera.position.set(0, 3.4, 6.5);
+camera.lookAt(0, 1.6, -8);
+const renderer = new THREE.WebGLRenderer();
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xdff1ff, 0xa07850, 1.8));
+
+const Q = Math.PI / 2;                    // a quarter turn
+
+// put(): add a thing into a group at x, z, turned by 'turn'
+function put(g, thing, x, z, turn = 0) {
+  thing.position.set(x, 0, z);
+  thing.rotation.y = turn;
+  g.add(thing);
+}
+
+// ---------- STEP 9: LEVEL OF DETAIL (LOD) ----------
+// Far-away things are tiny on screen, so nobody can see their small details.
+// For each of them we make TWO versions: a detailed one (close up) and a simple one (far away).
+// THREE.LOD looks at the distance to the camera and shows the right version automatically.
+const lods = [];
+const sceneryHolders = {};            // for each kind of street prop: the close-up objects that get your Blender model when its .glb loads
+function makeLOD(high, low, kind) {
+  if (kind) (sceneryHolders[kind] ||= []).push(high);
+  const l = new THREE.LOD();
+  l.addLevel(high, 0);                // used from distance 0 up to LOD_DIST
+  l.addLevel(low, LOD_DIST);          // used beyond LOD_DIST
+  lods.push(l);
+  return l;
+}
+// The simple versions: same colours and overall shape, but far fewer triangles
+function makeBuildingLow(wall, h) {
+  const roof = mkCone(3.7, 1.6, 4, TERRA, 0, h + 0.8, 0);
+  roof.rotation.y = Math.PI / 4;
+  return group(mkBox(5, h, 5, wall, 0, h / 2, 0), roof);               // no windows, no sign, no awning
+}
+function makeStallLow(c) {
+  return group(mkCyl(0.04, 0.04, 2.3, 4, DARK, 0, 1.15, 0), mkBox(1.6, 0.7, 1.1, WOOD, 0, 0.35, 0),
+               mkCone(1.3, 0.55, 6, c, 0, 2.5, 0));                      // plain umbrella, no produce, no stripes
+}
+function makePalmLow() {
+  return group(mkCyl(0.12, 0.2, 4.5, 4, 0x8a6a3d, 0, 2.25, 0), mkCone(1.6, 1.2, 5, LEAF, 0, 4.9, 0));
+}
+
+// ---------- NEW: ONE slice of the street, 20 units long ----------
+// We build only a few of these slices, then reuse them again and again.
+const SEG = 20, N = 7;                    // slice length, and how many slices we own
+
+function makeSegment(n) {
+  const g = new THREE.Group();
+  g.add(                                  // road, lane lines, sidewalks, ground (centred on z = 0)
+    mkBox(120, 0.1, SEG, 0xa8532c, 0, -0.25, 0),
+    mkBox(7, 0.2, SEG, 0x4a4a4a, 0, -0.1, 0),
+    mkBox(0.1, 0.02, SEG, WHITE, -1.1, 0.01, 0),
+    mkBox(0.1, 0.02, SEG, WHITE, 1.1, 0.01, 0),
+    mkBox(2.2, 0.3, SEG, 0xcdb88e, -4.6, 0.05, 0),
+    mkBox(2.2, 0.3, SEG, 0xcdb88e, 4.6, 0.05, 0)
+  );
+  for (let i = 0; i < 4; i++) {           // 4 buildings and 4 stalls on each side
+    const k = n * 4 + i;                  // k is different for every slice, so every slice looks different
+    const z = -7.5 + i * 5;
+    const h = [6, 9, 7.5][k % 3];
+    put(g, makeLOD(bake(makeBuilding(WALLS[k % 5], h, UMB[k % 6], SIGNS[k % 7])), bake(makeBuildingLow(WALLS[k % 5], h)), 'market_building'), -9, z, Q);
+    put(g, makeLOD(bake(makeBuilding(WALLS[(k + 2) % 5], h, UMB[(k + 3) % 6], SIGNS[(k + 4) % 7])), bake(makeBuildingLow(WALLS[(k + 2) % 5], h)), 'market_building'), 9, z, -Q);
+    put(g, makeLOD(bake(makeStall(UMB[k % 6], UMB[(k + 1) % 6])), bake(makeStallLow(UMB[k % 6])), 'umbrella_stall'), -5.1, z, Q);
+    put(g, makeLOD(bake(makeStall(UMB[(k + 2) % 6], UMB[(k + 4) % 6])), bake(makeStallLow(UMB[(k + 2) % 6])), 'umbrella_stall'), 5.1, z - 2.5, -Q);
+  }
+  for (let i = 0; i < 2; i++) {           // 2 vendors on each side
+    const z = -5 + i * 10;
+    put(g, bake(makeVendor(UMB[(n + i + 1) % 6], UMB[(n + i + 4) % 6])), -3.9, z, Q);
+    put(g, bake(makeVendor(UMB[(n + i + 2) % 6], UMB[(n + i + 5) % 6])), 5.9, z - 1, -Q);
+  }
+  put(g, makeLOD(bake(makePalm()), bake(makePalmLow()), 'palm_tree'), n % 2 ? 6.3 : -6.3, -2);   // one palm per slice
+  // Streetlights: EMPTY slots that fill with your Blender streetlight when streetlight.glb is found
+  [-1, 1].forEach(side => {
+    const slot = new THREE.Group();
+    (sceneryHolders.streetlight ||= []).push(slot);
+    put(g, slot, side * 3.7, 0, side < 0 ? 0 : Math.PI);   // the arm reaches over the road from either side
+  });
+  return g;
+}
+
+// Create the 7 slices and line them up: slice 0 is nearest the camera, slice 6 is far away
+const segs = [];
+for (let i = 0; i < N; i++) {
+  const s = makeSegment(i);
+  s.position.z = 10 - i * SEG;
+  scene.add(s);
+  segs.push(s);
+}
+
+// Clouds stay still in the sky
+[[-30, 20, -80], [10, 24, -90], [38, 18, -75], [-8, 17, -100], [-45, 25, -95]].forEach(([x, y, z]) => {
+  const c = bake(makeCloud());
+  c.position.set(x, y, z);
+  scene.add(c);
+});
+
+// ---------- NEW: the player ----------
+const hero = makePlayer();                 // build the runner (see player.js)
+scene.add(hero.root);
+
+// ---------- STEP 7: obstacles and collision ----------
+const obstacleGroup = new THREE.Group();
+scene.add(obstacleGroup);
+const obstacles = [];
+let spawnTimer = 20;            // distance (metres) until the first row of obstacles
+let score = 0;
+let coinCount = 0;
+let best = 0;                                          // best score, remembered even after you close the browser
+try { best = +localStorage.getItem('cssd315Best') || 0; } catch (e) {}
+let gameOver = false;
+let started = false;                       // STEP 14: false while the title screen is showing
+
+const gameOverPanel = document.getElementById('gameOver');
+const finalScore = document.getElementById('finalScore');
+document.getElementById('restartButton').addEventListener('click', () => restartGame());   // Step 8: no more page reload
+
+let trotroMade = 0;
+function makeObstacle(kind) {
+  // STEP 11: a trotro (stand-in built from boxes until your trotro.glb loads)
+  if (kind === 'trotro') return makeTrotro([YELLOW, BLUE, TEAL][trotroMade++ % 3]);
+  const g = new THREE.Group();
+
+  if (kind === 'crate') {
+    // A low market crate: jump over it or move to another lane.
+    g.add(
+      mkBox(1.25, 0.68, 1.05, WOOD, 0, 0.34, 0),
+      mkBox(1.29, 0.09, 1.09, DARK, 0, 0.34, 0)
+    );
+  } else if (kind === 'barrier') {
+    // A road barrier: jump over it or change lanes.
+    g.add(
+      mkBox(1.8, 0.18, 0.22, RED, 0, 0.72, 0),
+      mkBox(1.8, 0.12, 0.25, WHITE, 0, 0.48, 0),
+      mkBox(0.16, 0.75, 0.22, DARK, -0.68, 0.38, 0),
+      mkBox(0.16, 0.75, 0.22, DARK, 0.68, 0.38, 0)
+    );
+  } else {
+    // An overhead market beam: slide underneath it.
+    g.add(
+      mkBox(0.16, 1.8, 0.16, WOOD, -0.82, 0.9, 0),
+      mkBox(0.16, 1.8, 0.16, WOOD, 0.82, 0.9, 0),
+      mkBox(1.8, 0.24, 0.22, GOLD, 0, 1.72, 0)
+    );
+  }
+  return g;
+}
+
+// A low-poly market pedestrian carrying goods. The basket/sack is part of the model.
+function makePedestrian(type) {
+  const shirtColours = [RED, TEAL, GOLD, BLUE, 0xe86aa8];
+  const shirt = shirtColours[Math.floor(Math.random() * shirtColours.length)];
+  const clothes = [0x333333, 0x8b4513, 0x2e6b3f, 0x5b3a70][Math.floor(Math.random() * 4)];
+  const person = group(
+    mkBox(0.42, 0.62, 0.24, shirt, 0, 1.05, 0),
+    mkBall(0.16, SKIN, 0, 1.52, 0),
+    mkBox(0.34, 0.1, 0.34, HAIR, 0, 1.68, 0),
+    mkBox(0.12, 0.55, 0.14, SKIN, -0.29, 1.0, 0),
+    mkBox(0.12, 0.55, 0.14, SKIN, 0.29, 1.0, 0),
+    mkBox(0.14, 0.55, 0.14, clothes, -0.12, 0.28, 0),
+    mkBox(0.14, 0.55, 0.14, clothes, 0.12, 0.28, 0),
+    mkBox(0.2, 0.08, 0.3, DARK, -0.12, 0.04, -0.04),
+    mkBox(0.2, 0.08, 0.3, DARK, 0.12, 0.04, -0.04)
+  );
+
+  if (type === 'basket') {
+    person.add(mkCyl(0.28, 0.22, 0.22, 8, WOOD, 0, 1.83, 0));
+    person.add(mkBall(0.12, RED, -0.1, 2.0, 0), mkBall(0.12, 0x3bb273, 0.1, 2.0, 0));
+  } else if (type === 'box') {
+    person.add(mkBox(0.52, 0.48, 0.42, WOOD, 0, 1.7, -0.05));
+    person.add(mkBox(0.55, 0.05, 0.45, GOLD, 0, 1.95, -0.05));
+  } else {
+    person.add(mkBox(0.48, 0.5, 0.42, 0xb99a68, 0, 1.72, 0));
+    person.add(mkBox(0.5, 0.08, 0.44, 0x8b6b45, 0, 1.98, 0));
+  }
+  return person;
+}
+
+// ---------- STEP 7: POOLS (the fix for "memory must not grow") ----------
+// Before: every obstacle and pedestrian was BUILT NEW and thrown away. Memory kept growing.
+// Now: we build a fixed set ONCE here, hide them, and reuse them. Nothing new is built while you play.
+const freeObstacles = { crate: [], barrier: [], overhead: [], trotro: [] };
+const holders = {};                                   // for each kind, the pooled objects whose model gets swapped when its .glb loads
+for (const kind in freeObstacles) {
+  for (let i = 0; i < (kind === 'trotro' ? 9 : 8); i++) {   // 8 of each kind (9 trotros) is enough for the slowest speed
+    const m = bake(makeObstacle(kind));               // bake = merge the parts into ONE mesh (fewer draw calls)
+    m.visible = false;
+    obstacleGroup.add(m);
+    freeObstacles[kind].push(m);
+    (holders[kind] ||= []).push(m);                   // remember it, so a Blender model can replace its stand-in later                      // the "free" list = the pool of hidden, ready-to-use ones
+  }
+}
+const freePeds = [];
+for (const type of ['basket', 'box', 'sack']) {
+  for (let i = 0; i < 3; i++) {
+    const m = bake(makePedestrian(type));
+    m.visible = false;
+    obstacleGroup.add(m);
+    freePeds.push(m);
+    (holders.pedestrian ||= []).push(m);              // a Blender pedestrian can replace the stand-in later
+  }
+}
+// Coins: 40 spinning gold discs. They all SHARE one shape and one material (even cheaper).
+const coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.08, 10).rotateZ(Math.PI / 2);
+const coinMat = new THREE.MeshLambertMaterial({ color: GOLD, flatShading: true });
+const freeCoins = [];
+for (let i = 0; i < 40; i++) {
+  const m = new THREE.Group();                         // a holder: the stand-in disc now, your Blender Ghana coin once coin.glb loads
+  m.add(new THREE.Mesh(coinGeo, coinMat));
+  m.visible = false;
+  obstacleGroup.add(m);
+  freeCoins.push(m);
+  (holders.coin ||= []).push(m);
+}
+const coinList = [];                                  // coins currently on the road
+const POOL_TOTAL = 8 * 3 + 9 + 9 + 40;                    // everything we own: 33 obstacles (9 are trotros) + 9 pedestrians + 40 coins
+
+function releaseObstacle(ob) { ob.mesh.visible = false; freeObstacles[ob.kind].push(ob.mesh); }   // back to the pool
+function releasePedestrian(ped) { ped.mesh.visible = false; freePeds.push(ped.mesh); }
+function releaseCoin(i) { const c = coinList.splice(i, 1)[0]; c.mesh.visible = false; freeCoins.push(c.mesh); }
+
+const pedestrians = [];
+let pedestrianTimer = 4.5;
+
+function spawnPedestrian() {
+  if (freePeds.length === 0) return;                  // none free: skip (the pool never grows)
+  const mesh = freePeds.splice(Math.floor(Math.random() * freePeds.length), 1)[0];   // take a random hidden one
+  const direction = Math.random() < 0.5 ? 1 : -1;
+  mesh.visible = true;
+  mesh.position.set(direction * 6.0, 0, -92 - Math.random() * 8);
+  // Face the direction of travel across the road.
+  mesh.rotation.y = direction > 0 ? Math.PI / 2 : -Math.PI / 2;
+  pedestrians.push({
+    mesh, direction,
+    crossSpeed: 2.4 + Math.random() * 1.3,
+    passed: false
+  });
+}
+
+let lastFreeLane = -1;                                // the free lane of the previous two-lane row (-1 = none)
+
+// Pick the kind of one obstacle: a trotro TROTRO_CHANCE of the time, otherwise one of the other three
+function pickKind() {
+  const others = ['crate', 'barrier', 'overhead'];
+  return Math.random() < TROTRO_CHANCE ? 'trotro' : others[Math.floor(Math.random() * others.length)];
+}
+
+// Take a hidden obstacle out of the pool and put it in a lane, far away
+function placeObstacle(kind, laneIndex) {
+  const mesh = freeObstacles[kind].pop();
+  if (!mesh) return;                                  // none free: skip (the pool never grows)
+  mesh.visible = true;
+  mesh.position.set((laneIndex - 1) * LANE_W, 0, -95);
+  obstacles.push({ mesh, laneIndex, kind, passed: false });
+}
+
+// One ROW of obstacles: one lane blocked, or (DOUBLE_CHANCE of the time) two lanes blocked.
+// There is ALWAYS a free lane, and after a two-lane row the free lane is never more than one lane
+// away from the last one, so a quick player can always reach it.
+function spawnObstacle() {
+  let blocked;
+  if (Math.random() < DOUBLE_CHANCE) {
+    const choices = [0, 1, 2].filter(l => lastFreeLane < 0 || Math.abs(l - lastFreeLane) <= 1);
+    const free = choices[Math.floor(Math.random() * choices.length)];
+    blocked = [0, 1, 2].filter(l => l !== free);
+    lastFreeLane = free;
+  } else {
+    blocked = [Math.floor(Math.random() * 3)];
+    lastFreeLane = -1;
+  }
+  blocked.forEach(l => placeObstacle(pickKind(), l));
+  if (Math.random() < 0.7) spawnCoins(blocked);
+}
+
+// A line of 5 coins in a lane that has NO obstacle in this row
+function spawnCoins(blocked) {
+  const freeLanes = [0, 1, 2].filter(l => !blocked.includes(l));
+  const coinLane = freeLanes[Math.floor(Math.random() * freeLanes.length)];
+  for (let k = 0; k < 5; k++) {
+    const mesh = freeCoins.pop();
+    if (!mesh) return;
+    mesh.visible = true;
+    mesh.position.set((coinLane - 1) * LANE_W, 1.0, -95 + (k - 2) * 2.2);
+    coinList.push({ mesh });
+  }
+}
+
+// ---------- STEP 14: SOUND (music + effects, all made by the browser: no sound files needed) ----------
+// The Web Audio API lets code make sound directly. We build every sound from simple waves (oscillators) and noise.
+//   Music : an original loop with a West African feel: a 12-pulse bell pattern, a bass, drums, a plucked guitar
+//           arpeggio and a little tune, over the chords C - F - G - F. It gets FASTER as the game speeds up.
+//   Effects: coin, jump, slide, lane change, crash, game over, start.
+// Browsers only allow sound AFTER the player does something (press a key or tap), so audio starts in startGame().
+const audio = { ctx: null, master: null, music: null, fx: null, noise: null,
+                musicOn: true, fxOn: true, playing: false, synthOn: false, step: 0, next: 0, timer: null };
+const mtof = n => 440 * Math.pow(2, (n - 69) / 12);          // note number -> frequency in Hz
+
+function audioInit() {
+  if (audio.ctx) { audio.ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;                                           // very old browser: the game just stays silent
+  const c = audio.ctx = new AC();
+  const comp = c.createDynamicsCompressor();                 // stops loud moments from distorting
+  comp.connect(c.destination);
+  audio.master = c.createGain(); audio.master.gain.value = 0.9; audio.master.connect(comp);
+  audio.music = c.createGain(); audio.music.gain.value = 0; audio.music.connect(audio.master);   // the music volume knob
+  audio.fx = c.createGain(); audio.fx.gain.value = audio.fxOn ? 0.9 : 0; audio.fx.connect(audio.master);   // the effects volume knob
+  const len = c.sampleRate, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;  // one second of white noise, reused for shakers, slides, crashes
+  audio.noise = buf;
+}
+
+// One note: a wave that starts quietly, jumps to full volume, and fades away (an "envelope")
+function tone(bus, freq, t, dur, type, vol, endFreq) {
+  const c = audio.ctx, o = c.createOscillator(), g = c.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, t + dur);   // a sliding pitch
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(bus);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+// A burst of noise through a filter (shaker, whoosh, crash)
+function noise(bus, t, dur, vol, type, f0, f1) {
+  const c = audio.ctx, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+  src.buffer = audio.noise;
+  f.type = type;
+  f.frequency.setValueAtTime(f0, t);
+  if (f1) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(bus);
+  src.start(t); src.stop(t + dur + 0.02);
+}
+
+// ----- sound effects -----
+const sfx = {
+  coin()  { if (!audio.ctx || !audio.fxOn) return; const t = audio.ctx.currentTime;
+            tone(audio.fx, 988, t, 0.07, 'square', 0.12); tone(audio.fx, 1319, t + 0.07, 0.18, 'square', 0.12); },
+  jump()  { if (!audio.ctx || !audio.fxOn) return; const t = audio.ctx.currentTime;
+            tone(audio.fx, 280, t, 0.18, 'triangle', 0.35, 640); },
+  slide() { if (!audio.ctx || !audio.fxOn) return; const t = audio.ctx.currentTime;
+            noise(audio.fx, t, 0.32, 0.30, 'bandpass', 1800, 500); },
+  lane()  { if (!audio.ctx || !audio.fxOn) return; const t = audio.ctx.currentTime;
+            tone(audio.fx, 520, t, 0.05, 'sine', 0.10, 380); },
+  crash() { if (!audio.ctx || !audio.fxOn) return; const t = audio.ctx.currentTime;
+            noise(audio.fx, t, 0.6, 0.6, 'lowpass', 1400, 90); tone(audio.fx, 190, t, 0.5, 'sawtooth', 0.35, 40); },
+  over()  { if (!audio.ctx || !audio.fxOn) return; const t = audio.ctx.currentTime;
+            [392, 330, 262, 196].forEach((f, i) => tone(audio.fx, f, t + i * 0.16, 0.28, 'triangle', 0.3)); },
+  start() { if (!audio.ctx || !audio.fxOn) return; const t = audio.ctx.currentTime;
+            [523, 659, 784, 1047].forEach((f, i) => tone(audio.fx, f, t + i * 0.07, 0.3, 'triangle', 0.22)); },
+};
+
+// ----- the music -----
+// 12 pulses per bar (the feel of West African 12/8 music) and 4 bars in the loop = 48 steps.
+const ROOTS = [48, 53, 55, 53];                              // the chord roots of each bar: C, F, G, F
+const LEAD = [                                               // the little tune: [pulse, note] for each bar
+  [[0, 76], [3, 79], [6, 76], [9, 74]],
+  [[0, 77], [3, 76], [6, 72], [9, 69]],
+  [[0, 74], [3, 79], [6, 83], [9, 79]],
+  [[0, 77], [3, 81], [6, 77], [9, 72]],
+];
+const BELL = [0, 2, 4, 5, 7, 9, 11];                         // the classic 12-pulse bell pattern
+
+function playStep(step, t, pulse) {
+  const bar = Math.floor(step / 12) % 4, p = step % 12, root = ROOTS[bar], m = audio.music;
+  if (p === 0 || p === 6) tone(m, 130, t, 0.18, 'sine', 0.7, 45);                          // kick drum
+  if (p === 3 || p === 9 || p === 11) tone(m, 230, t, 0.12, 'sine', 0.25, 160);            // conga
+  noise(m, t, 0.05, p % 3 === 0 ? 0.12 : 0.06, 'highpass', 6000);                           // shaker on every pulse
+  if (BELL.includes(p)) tone(m, 1480, t, 0.06, 'square', 0.04);                            // the bell
+  if ([0, 3, 6, 9, 10].includes(p)) tone(m, mtof(root - 12 + (p === 6 ? 7 : 0)), t, pulse * 2.2, 'triangle', 0.55);   // bass
+  if (p % 2 === 0) {                                                                       // plucked guitar arpeggio
+    const notes = [root + 12, root + 16, root + 19, root + 24];
+    tone(m, mtof(notes[[0, 1, 2, 3, 2, 1][p / 2]]), t, pulse * 1.6, 'triangle', 0.2);
+  }
+  LEAD[bar].forEach(([lp, n]) => { if (lp === p) tone(m, mtof(n), t, pulse * 2.6, 'sine', 0.16); });   // the tune
+}
+
+// ----- YOUR SONG (optional) -----
+// Put your song in the "audio" folder next to this page, named music.mp3 (or music.ogg / music.m4a / music.wav).
+//   found   -> your song plays (looping), and replaces the built-in music
+//   missing -> the built-in music plays, so the game always has music
+const MUSIC_FILES = ['audio/music.mp3', 'audio/music.ogg', 'audio/music.m4a', 'audio/music.wav'];
+const MUSIC_VOLUME = 0.6;        // how loud your song is: 0 = silent, 1 = full volume
+const MUSIC_MAX_RATE = 1.15;     // your song plays up to 15% faster at top speed (1 = it never speeds up)
+const MUSIC_CREDIT = '';         // for example 'Music: Song title by Artist'. It is shown in the corner while the song plays.
+let song = null, songOK = null, songTrying = false;   // songOK: null = not looked for yet, true = playing your file, false = no file found
+
+// Try each file name in turn. play() fails if the file does not exist, and then we try the next name.
+function songTry(i) {
+  if (i >= MUSIC_FILES.length) { songOK = false; if (audio.playing) synthStart(); return; }   // nothing found: built-in music
+  const a = new Audio(MUSIC_FILES[i]);
+  a.loop = true; a.volume = 0;                                   // start silent, then fade in
+  a.play().then(() => {
+    song = a; songOK = true;
+    document.getElementById('credit').textContent = MUSIC_CREDIT;
+    applyVolumes();
+  }).catch(() => songTry(i + 1));
+}
+// Smoothly change the song's volume (so it fades in and out instead of cutting)
+function fadeSong(target, done) {
+  clearInterval(song._fade);
+  song._fade = setInterval(() => {
+    const d = target - song.volume;
+    if (Math.abs(d) < 0.03) { song.volume = target; clearInterval(song._fade); if (done) done(); return; }
+    song.volume = Math.max(0, Math.min(1, song.volume + Math.sign(d) * 0.04));
+  }, 40);
+}
+
+// Every 60 ms: speed your song up a little, or schedule the next bit of the built-in music a fraction of a second ahead
+function musicTick() {
+  if (!audio.playing) return;
+  const ratio = Math.max(0, Math.min(1, (speed - START_SPEED) / (MAX_SPEED - START_SPEED)));
+  if (songOK) { song.playbackRate = 1 + (MUSIC_MAX_RATE - 1) * ratio; return; }   // your song: faster game = slightly faster song
+  if (!audio.ctx || !audio.synthOn) return;
+  const pulse = 60 / ((104 + 30 * ratio) * 3);               // built-in music: 104 beats per minute, up to 134 at top speed
+  while (audio.next < audio.ctx.currentTime + 0.25) {
+    playStep(audio.step, audio.next, pulse);
+    audio.step = (audio.step + 1) % 48;
+    audio.next += pulse;
+  }
+}
+function applyVolumes() {
+  const want = audio.musicOn && audio.playing;
+  if (songOK) {                                                // your song
+    fadeSong(want ? MUSIC_VOLUME : 0, want ? null : () => song.pause());
+    if (want && song.paused) song.play().catch(() => {});
+  }
+  if (audio.ctx) {                                             // the built-in music and the effects
+    const t = audio.ctx.currentTime;
+    audio.music.gain.setTargetAtTime(audio.musicOn && audio.synthOn ? 0.32 : 0, t, 0.12);
+    audio.fx.gain.setTargetAtTime(audio.fxOn ? 0.9 : 0, t, 0.02);
+  }
+}
+function synthStart() {
+  if (!audio.ctx) return;
+  audio.synthOn = true; audio.step = 0; audio.next = audio.ctx.currentTime + 0.1;
+  applyVolumes();
+}
+function musicStart() {
+  if (audio.playing) return;
+  audio.playing = true;
+  if (!audio.timer) audio.timer = setInterval(musicTick, 60);
+  if (songOK === null) { if (!songTrying) { songTrying = true; songTry(0); } }   // the first time: look for your song
+  else if (songOK) applyVolumes();
+  else synthStart();
+}
+function musicStop() { audio.playing = false; audio.synthOn = false; applyVolumes(); }
+
+// ----- the mute buttons: [M] music, [N] sound effects -----
+const bMusic = document.getElementById('bMusic'), bSfx = document.getElementById('bSfx');
+function setMusic(on) { audio.musicOn = on; bMusic.textContent = 'Music: ' + (on ? 'On' : 'Off') + ' [M]'; applyVolumes(); }
+function setFx(on) { audio.fxOn = on; bSfx.textContent = 'Sound: ' + (on ? 'On' : 'Off') + ' [N]'; applyVolumes(); }
+bMusic.onclick = e => { setMusic(!audio.musicOn); e.target.blur(); };
+bSfx.onclick = e => { setFx(!audio.fxOn); e.target.blur(); };
+setMusic(true); setFx(true);
+document.addEventListener('visibilitychange', () => {        // pause the sound while the tab is hidden
+  if (!audio.ctx) return;
+  if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume();
+});
+
+// ----- the title screen -----
+function startGame() {
+  if (started) return;
+  started = true;
+  audioInit();                                               // sound is allowed now: the player pressed a key or tapped
+  sfx.start();
+  musicStart();
+  document.getElementById('title').style.display = 'none';
+}
+document.getElementById('title').addEventListener('click', startGame);
+
+function endGame() {
+  if (gameOver) return;
+  gameOver = true;
+  sfx.crash(); musicStop();                              // STEP 14: crash sound, music stops
+  setTimeout(() => sfx.over(), 450);                     // ...then the game-over notes
+  if (score > best) {                                  // new record? remember it
+    best = score;
+    try { localStorage.setItem('cssd315Best', best); } catch (e) {}
+  }
+  finalScore.innerHTML = `Score: ${score}<br>Coins: ${coinCount}<br>Best: ${best}`;
+  gameOverPanel.style.display = 'flex';
+}
+
+// STEP 8: start again WITHOUT reloading the page.
+// Everything on the road goes back into its pool, and every number goes back to its start value.
+function restartGame() {
+  while (obstacles.length) releaseObstacle(obstacles.pop());
+  while (pedestrians.length) releasePedestrian(pedestrians.pop());
+  while (coinList.length) releaseCoin(coinList.length - 1);
+  score = 0; coinCount = 0; speed = START_SPEED;
+  lane = 1; x = 0; py = 0; vy = 0; slideT = 0;
+  spawnTimer = 20; pedestrianTimer = 4.5;
+  hero.root.position.set(0, 0, 0);
+  hero.root.rotation.set(0, 0, 0);
+  gameOver = false;
+  gameOverPanel.style.display = 'none';
+  musicStart();                                          // STEP 14: the music starts again
+}
+
+
+// The three lanes are at x = -2.2, 0 and 2.2. We remember which lane we are in: 0, 1 or 2.
+const LANE_W = 2.2;
+let lane = 1;                              // start in the middle lane
+let x = 0;                                 // where the player is RIGHT NOW (slides toward the target)
+
+// NEW: jump and slide
+let py = 0;                                // how high above the road the player is (0 = on the ground)
+let vy = 0;                                // vertical speed: positive = going up, negative = falling
+let slideT = 0;                            // seconds of sliding left (0 = not sliding)
+
+function jump()  { if (py === 0) { vy = JUMP_POWER; slideT = 0; sfx.jump(); } }          // only jump from the ground
+function slide() { if (py > 0) vy = -FAST_FALL; else { slideT = SLIDE_TIME; sfx.slide(); } }        // in the air: drop fast. On the ground: slide
+
+function moveLane(change) {
+  const before = lane;
+  lane = Math.max(0, Math.min(2, lane + change));   // keep lane between 0 and 2
+  if (lane !== before) sfx.lane();
+}
+
+// Keyboard: arrow keys or A / D
+addEventListener('keydown', e => {
+  if (!started) { startGame(); e.preventDefault(); return; }   // STEP 14: any key starts the game from the title screen
+  // Step 8: after game over, Space or Enter plays again
+  if (gameOver) { if (e.key === ' ' || e.key === 'Enter') { restartGame(); e.preventDefault(); } return; }
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moveLane(-1);
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moveLane(1);
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') { jump(); e.preventDefault(); }
+  if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') { slide(); e.preventDefault(); }
+});
+
+// Touch: swipe left or right. We note where the finger went down, and where it came up.
+let startX = 0, startY = 0;
+addEventListener('touchstart', e => { startX = e.touches[0].clientX; startY = e.touches[0].clientY; }, { passive: true });
+addEventListener('touchend', e => {
+  if (!started) { startGame(); return; }               // STEP 14: a tap starts the game
+  const dx = e.changedTouches[0].clientX - startX;
+  const dy = e.changedTouches[0].clientY - startY;
+  if (Math.abs(dx) > Math.abs(dy)) {                  // mostly sideways = change lane
+    if (dx > 30) moveLane(1);
+    if (dx < -30) moveLane(-1);
+  } else {                                            // mostly up or down = jump or slide
+    if (dy < -30) jump();
+    if (dy > 30) slide();
+  }
+});
+
+// ---------- STEP 9: DEBUG VIEWS (brief tasks 2, 5 and 7) ----------
+// Four buttons at the bottom-left, or press V, F, C, L on the keyboard. H hides or shows the buttons.
+//   V  View:    Normal -> Wireframe (the triangles) -> Normals (face directions as colours) -> Depth (grey = distance)
+//   F  Shading: Flat (every triangle one colour) or Smooth (colours blend across triangles using vertex normals)
+//   C  Culling: show only front faces (normal), both faces, or only back faces (proves hidden faces are skipped)
+//   L  LOD:     switch the simple far-away versions on or off, and watch the Triangles counter
+let view = 0, flat = true, cull = 0, lodOn = true;
+const normalMat = new THREE.MeshNormalMaterial({ flatShading: true });
+const depthMat = new THREE.MeshDepthMaterial();
+const VIEWS = ['Normal', 'Wireframe', 'Normals', 'Depth'];
+const CULLS = ['Front faces', 'Both faces', 'Back faces'];
+const bView = document.getElementById('bView'), bFlat = document.getElementById('bFlat');
+const bCull = document.getElementById('bCull'), bLod = document.getElementById('bLod');
+
+function applyDebug() {
+  // Normals and Depth views replace every material in the scene with a special one
+  scene.overrideMaterial = view === 2 ? normalMat : view === 3 ? depthMat : null;
+  camera.far = view === 3 ? 60 : 200;                  // a shorter range makes the depth greys easier to read
+  camera.updateProjectionMatrix();
+  const side = [THREE.FrontSide, THREE.DoubleSide, THREE.BackSide][cull];
+  scene.traverse(o => {
+    if (!o.isMesh) return;
+    [].concat(o.material).forEach(m => { m.wireframe = (view === 1); m.flatShading = flat; if (!m.userData.keepSide) m.side = side; m.needsUpdate = true; });
+  });
+  lods.forEach(l => { l.levels[1].distance = lodOn ? LOD_DIST : 1e9; });   // 1e9 = "never switch to the simple version"
+  bView.textContent = 'View: ' + VIEWS[view] + ' [V]';
+  bFlat.textContent = 'Shading: ' + (flat ? 'Flat' : 'Smooth') + ' [F]';
+  bCull.textContent = 'Culling: ' + CULLS[cull] + ' [C]';
+  bLod.textContent = 'LOD: ' + (lodOn ? 'On' : 'Off') + ' [L]';
+}
+const cycleView = () => { view = (view + 1) % 4; applyDebug(); };
+const toggleFlat = () => { flat = !flat; applyDebug(); };
+const cycleCull = () => { cull = (cull + 1) % 3; applyDebug(); };
+const toggleLod = () => { lodOn = !lodOn; applyDebug(); };
+bView.onclick = e => { cycleView(); e.target.blur(); };      // blur() so Space does not "press" the button later
+bFlat.onclick = e => { toggleFlat(); e.target.blur(); };
+bCull.onclick = e => { cycleCull(); e.target.blur(); };
+bLod.onclick = e => { toggleLod(); e.target.blur(); };
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'v') cycleView();
+  if (k === 'f') toggleFlat();
+  if (k === 'c') cycleCull();
+  if (k === 'l') toggleLod();
+  if (k === 'm') setMusic(!audio.musicOn);               // STEP 14: M = music on/off
+  if (k === 'n') setFx(!audio.fxOn);                     // STEP 14: N = sound effects on/off
+  if (k === 'h') { const d = document.getElementById('dbg'); d.style.display = d.style.display === 'none' ? 'flex' : 'none'; }
+});
+applyDebug();
+
+// ---------- STEP 10: YOUR BLENDER CHARACTER ----------
+// The game first tries to load the file you exported from Blender:  models/player_character.glb
+//   found   -> the Blender character replaces the stand-in shapes and plays its own clips (Idle, Run, Jump, Slide)
+//   missing -> the stand-in shapes stay, so the game never breaks
+// (Chrome blocks loading files when a page is opened by double-click, so use Live Server for this step.)
+const PLAYER_MODEL = 'models/player_character.glb';
+let blender = null, mixer = null, currentClip = '';
+const clipActions = {};
+
+// Switch to another animation clip with a short fade, so the change is smooth
+function playClip(name) {
+  const next = clipActions[name];
+  if (!next || name === currentClip) return;
+  next.reset();
+  if (name === 'Jump') next.time = 10 / 24;            // start at the take-off pose (frame 11, clips run at 24 frames per second)
+  if (name === 'Slide') next.time = 7 / 24;            // start as the body drops
+  next.play();
+  const prev = clipActions[currentClip];
+  if (prev) prev.crossFadeTo(next, 0.1, false);
+  currentClip = name;
+}
+
+// Called every frame instead of the stand-in poses
+function updateBlenderPlayer(dt) {
+  blender.position.set(x, slideT > 0 ? 0 : py, 0);     // same lane (x) and jump height (py) as the stand-in
+  blender.rotation.z = hero.root.rotation.z;            // lean into lane changes
+  if (clipActions.Run) clipActions.Run.timeScale = 0.8 + speed * 0.03;   // faster road = faster legs
+  playClip(slideT > 0 ? 'Slide' : py > 0 ? 'Jump' : 'Run');
+  mixer.update(dt);
+}
+
+new GLTFLoader().load(PLAYER_MODEL, gltf => {
+  blender = gltf.scene;
+  scene.add(blender);
+  hero.root.visible = false;                            // hide the stand-in shapes
+  mixer = new THREE.AnimationMixer(blender);            // the mixer plays the clips
+  gltf.animations.forEach(clip => {
+    const a = mixer.clipAction(clip);
+    if (clip.name === 'Jump' || clip.name === 'Slide') { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; }
+    clipActions[clip.name] = a;
+  });
+  console.log('Blender player loaded. Clips found:', Object.keys(clipActions).join(', '));
+  applyDebug();                                         // make the debug views apply to the new model too
+}, undefined, () => console.log('No Blender player found: using the stand-in shapes.'));
+
+// ---------- STEP 12: YOUR BLENDER MODELS (one list, one loader for all of them) ----------
+// For each obstacle kind we try to load its .glb from the models folder.
+//   found   -> every pooled object of that kind gets your Blender model
+//   missing -> the stand-in built from boxes in the code stays, so the game never breaks
+// All the lines are switched on: a model whose file is missing simply keeps its stand-in.
+// "turn" is the half turn (Math.PI) that makes the model's FRONT face the player instead of facing away.
+const MODELS = {
+  // obstacles (they live in the pools)
+  trotro:   { file: 'models/trotro.glb',         turn: Math.PI },
+  crate:    { file: 'models/crate.glb',          turn: Math.PI },
+  barrier:  { file: 'models/road_barrier.glb',   turn: Math.PI },
+  overhead: { file: 'models/overhead_stall.glb', turn: Math.PI },
+  // "bake: true" merges the Blender model into ONE mesh once, so a prop costs 1 draw call instead of one per colour
+  coin:       { file: 'models/coin.glb',       turn: 0,       bake: true, double: true },   // your Ghana coin (it spins; flat decals need both sides)
+  pedestrian: { file: 'models/pedestrian.glb', turn: Math.PI, bake: true },
+  // street scenery (it repeats along every piece of the road)
+  market_building: { file: 'models/market_building.glb', turn: Math.PI, bake: true },
+  umbrella_stall:  { file: 'models/umbrella_stall.glb',  turn: Math.PI, bake: true },
+  palm_tree:       { file: 'models/palm_tree.glb',       turn: 0,       bake: true },
+  streetlight:     { file: 'models/streetlight.glb',     turn: 0,       bake: true },
+};
+const fromBlender = {};                                 // which kinds are using a Blender model right now
+for (const kind in MODELS) {
+  new GLTFLoader().load(MODELS[kind].file, gltf => {
+    // every object of this kind: pooled obstacles / pedestrians / coins, and the street scenery
+    const list = (holders[kind] || []).concat(sceneryHolders[kind] || []);
+    // Baking happens ONCE per kind; every copy below shares the same merged shape (no extra memory)
+    const source = MODELS[kind].bake ? bake(gltf.scene.clone(true), MODELS[kind].double ? BAKED_DOUBLE : BAKED) : gltf.scene;
+    list.forEach(holder => {
+      holder.traverse(o => { if (o.isMesh) o.geometry.dispose(); });   // throw the stand-in shape away (frees memory)
+      holder.clear();                                   // empty the holder
+      const model = source.clone(true);                 // a copy that SHARES the same shape and colours
+      model.rotation.y = MODELS[kind].turn;
+      holder.add(model);
+    });
+    fromBlender[kind] = true;
+    console.log('Blender model loaded:', kind, '(' + list.length + ' places)');
+    applyDebug();                                       // make the debug views apply to the new model too
+  }, undefined, () => console.log('No model file for', kind, '- using the stand-in.'));
+}
+
+// ---------- STEP 16: PHONE-READY ----------
+// 1) Touch controls and a screen that never scrolls or zooms
+// 2) A camera that adapts to portrait and landscape screens
+// 3) Automatic quality: if the frame rate drops, draw fewer pixels; when there is speed to spare, sharpen again
+// 4) A performance report you can screenshot for your report (average FPS, slowest 1% of frames, draw calls, triangles)
+const isTouch = ('ontouchstart' in window) || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+if (isTouch) {
+  document.body.classList.add('touch');
+  document.getElementById('dbg').style.display = 'none';          // on a phone the debug buttons hide behind the menu button
+}
+addEventListener('touchmove', e => e.preventDefault(), { passive: false });   // no scrolling or rubber-banding while swiping
+addEventListener('contextmenu', e => e.preventDefault());                     // no long-press menu
+
+// On-screen buttons. pointerdown reacts the instant a finger touches, with no waiting.
+function bindTouch(id, action) {
+  document.getElementById(id).addEventListener('pointerdown', e => { e.preventDefault(); if (started && !gameOver) action(); });
+}
+bindTouch('tLeft', () => moveLane(-1));
+bindTouch('tRight', () => moveLane(1));
+bindTouch('tJump', jump);
+bindTouch('tSlide', slide);
+document.getElementById('dbgToggle').addEventListener('click', () => {
+  const d = document.getElementById('dbg');
+  d.style.display = d.style.display === 'none' ? 'flex' : 'none';
+});
+
+// A tall, narrow phone screen sees much less sideways, so we pull the camera back and widen the view
+function fitCamera() {
+  const portrait = innerWidth < innerHeight;
+  camera.fov = portrait ? 70 : 60;
+  camera.position.y = portrait ? 5.0 : 3.4;
+  camera.position.z = portrait ? 9.5 : 6.5;
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+fitCamera();
+
+// ----- automatic quality (dynamic resolution) -----
+// Drawing fewer pixels is the quickest way to get a slow device back to 60 fps.
+const MAX_PR = Math.min(window.devicePixelRatio || 1, 1.5), MIN_PR = 0.75;   // pixel ratio = how many pixels per screen point
+let pr = MAX_PR, ceil = MAX_PR, autoQuality = true, slowFor = 0, fastFor = 0, cooldown = 0, clockT = 0, lastUp = -99;
+function setPR(v) {
+  pr = Math.max(MIN_PR, Math.min(MAX_PR, v));
+  renderer.setPixelRatio(pr);
+  renderer.setSize(innerWidth, innerHeight);
+}
+function qualityTick(rawDt) {
+  clockT += rawDt;
+  cooldown = Math.max(0, cooldown - rawDt);
+  if (!autoQuality || cooldown > 0) return;
+  if (fps < 42) { slowFor += rawDt; fastFor = 0; }
+  else if (fps > 58) { fastFor += rawDt; slowFor = 0; }
+  else { slowFor = 0; fastFor = 0; }
+  if (slowFor > 3 && pr > MIN_PR) {                    // really slow for 3 seconds: draw a few fewer pixels
+    if (clockT - lastUp < 12) ceil = Math.max(MIN_PR, pr - 0.1);   // we sharpened and it got slow again: remember not to go that high
+    setPR(pr - 0.1); slowFor = 0; cooldown = 2;
+  }
+  if (fastFor > 6 && pr < ceil) {                      // 6 seconds of spare speed: sharpen a little
+    setPR(Math.min(pr + 0.1, ceil)); fastFor = 0; cooldown = 2; lastUp = clockT;
+  }
+}
+const bQual = document.getElementById('bQual');
+function setAuto(on) {
+  autoQuality = on;
+  if (!on) setPR(MAX_PR);                               // fixed quality means full sharpness
+  bQual.textContent = 'Quality: ' + (on ? 'Auto' : 'Full') + ' [Q]';
+}
+bQual.onclick = e => { setAuto(!autoQuality); e.target.blur(); };
+setAuto(true);
+
+// ----- performance report -----
+const frameTimes = [];                                  // the last 3000 frame times (about 50 seconds)
+let totalTime = 0, totalFrames = 0, perfShown = false;
+function perfSample(rawDt) {
+  if (!started || gameOver) return;                     // only count frames while the game is really running
+  frameTimes[totalFrames % 3000] = Math.min(rawDt, 0.25);
+  totalTime += Math.min(rawDt, 0.25); totalFrames++;
+}
+function perfReport() {
+  const sorted = frameTimes.slice().sort((a, b) => a - b);
+  const slowest1 = sorted.length ? sorted[Math.max(0, Math.floor(sorted.length * 0.99) - 1)] : 0.016;   // the slowest 1% of frames
+  const r = renderer.info.render;
+  return 'PERFORMANCE REPORT\n' +
+    'Screen      : ' + innerWidth + ' x ' + innerHeight + ' (pixel ratio ' + pr.toFixed(2) + ' of ' + MAX_PR.toFixed(2) + ')\n' +
+    'Device      : ' + (typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 60) : 'unknown') + '\n' +
+    'FPS average : ' + (totalFrames / Math.max(totalTime, 0.001)).toFixed(1) + ' (over ' + totalFrames + ' frames)\n' +
+    'FPS lowest  : ' + (1 / Math.max(slowest1, 0.001)).toFixed(1) + ' (slowest 1% of the last frames)\n' +
+    'Draw calls  : ' + r.calls + '\n' +
+    'Triangles   : ' + r.triangles + '\n' +
+    'Geometries  : ' + renderer.info.memory.geometries + ' (memory: should stay flat)\n' +
+    'Quality     : ' + Math.round(100 * pr / MAX_PR) + '% (' + (autoQuality ? 'auto' : 'full') + ')';
+}
+const perfEl = document.getElementById('perf'), bPerf = document.getElementById('bPerf');
+function setPerf(on) {
+  perfShown = on;
+  perfEl.style.display = on ? 'block' : 'none';
+  if (on) perfEl.textContent = perfReport();
+  bPerf.textContent = 'Report: ' + (on ? 'On' : 'Off') + ' [P]';
+}
+bPerf.onclick = e => { setPerf(!perfShown); e.target.blur(); };
+setPerf(false);
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'p') setPerf(!perfShown);                   // P = performance report
+  if (k === 'q') setAuto(!autoQuality);                 // Q = automatic quality on/off
+});
+
+// ---------- NEW: the game loop, with movement ----------
+const clock = new THREE.Clock();
+const info = document.getElementById('info');
+let speed = START_SPEED, fps = 60, timer = 0;
+
+renderer.setAnimationLoop(() => {
+  if (!started) { renderer.render(scene, camera); return; }   // STEP 14: wait on the title screen
+  // Freeze every game system immediately after a collision.
+  if (gameOver) {
+    renderer.render(scene, camera);
+    return;
+  }
+
+  // dt = how many seconds passed since the last frame (about 0.016 at 60 fps)
+  const rawDt = clock.getDelta();                       // the real time since the last frame
+  const dt = Math.min(rawDt, 0.05);                    // the game never jumps more than 0.05 s at once
+  perfSample(rawDt);                                   // STEP 16: measure the frame rate
+  qualityTick(rawDt);                                  // STEP 16: automatic quality
+
+  speed = Math.min(MAX_SPEED, speed + dt * SPEED_UP);   // the game slowly gets faster
+
+  // Move every slice TOWARD the camera. Distance = speed x time.
+  // Using dt makes the speed the same on a fast computer and a slow one.
+  segs.forEach(s => {
+    s.position.z += speed * dt;
+    if (s.position.z > SEG * 1.25) s.position.z -= N * SEG;   // slice is behind us: send it to the far end
+  });
+
+  // Spawn ordinary obstacles.
+  spawnTimer -= speed * dt;                 // counts DISTANCE travelled, so rows get closer together in time as the game speeds up
+  if (spawnTimer <= 0) {
+    spawnObstacle();
+    spawnTimer = OBSTACLE_GAP_MIN + Math.random() * OBSTACLE_GAP_VAR;
+  }
+
+  // Pedestrians are less frequent and cross the road while also approaching.
+  pedestrianTimer -= dt;
+  if (pedestrianTimer <= 0) {
+    spawnPedestrian();
+    pedestrianTimer = 5.5 + Math.random() * 3.0;
+  }
+
+  // Update the player's lane and vertical movement before testing collisions.
+  const targetX = (lane - 1) * LANE_W;
+  x += (targetX - x) * Math.min(1, dt * LANE_SMOOTH);
+  hero.root.position.x = x;
+  hero.root.rotation.z = -(targetX - x) * 0.15;
+
+  if (py > 0 || vy > 0) {
+    vy -= GRAVITY * dt;
+    py += vy * dt;
+    if (py <= 0) { py = 0; vy = 0; }
+  }
+  if (slideT > 0) slideT = Math.max(0, slideT - dt);
+
+  // Test the player's updated pose against obstacles. Swept Z checks prevent
+  // a fast obstacle from jumping over the collision window between frames.
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const ob = obstacles[i];
+    const previousZ = ob.mesh.position.z;
+    ob.mesh.position.z += speed * dt;
+    const half = ob.kind === 'trotro' ? 2.3 : 0;          // a trotro is 4.6 m long, so it overlaps the player for longer
+    const zOverlap = previousZ <= 1.25 + half && ob.mesh.position.z >= -1.25 - half;
+    const xOverlap = Math.abs(x - (ob.laneIndex - 1) * LANE_W) < 1.05;
+
+    if (zOverlap && xOverlap) {
+      const avoided = ob.kind === 'overhead' ? slideT > 0 : ob.kind === 'trotro' ? py > 2.1 : py > 0.72;   // a trotro is too tall to jump: change lane
+      if (!avoided) {
+        endGame();
+        break;
+      }
+    }
+
+    if (!ob.passed && previousZ <= 1.8 + half && ob.mesh.position.z > 1.8 + half) {
+      ob.passed = true;
+      score += 10;
+    }
+    if (ob.mesh.position.z > 14) {
+      releaseObstacle(ob);                              // back into the pool
+      obstacles.splice(i, 1);
+    }
+  }
+
+  // Move the coins, spin them, and collect any the player touches
+  for (let i = coinList.length - 1; i >= 0; i--) {
+    const c = coinList[i];
+    c.mesh.position.z += speed * dt;
+    c.mesh.rotation.y += dt * 4;
+    const touched = Math.abs(c.mesh.position.z) < 0.9 && Math.abs(c.mesh.position.x - x) < 0.7 &&
+                    Math.abs(c.mesh.position.y - (py + 0.9)) < 1.0;
+    if (touched) { coinCount++; score += COIN_VALUE; sfx.coin(); releaseCoin(i); }   // Step 8: coins add to the score
+    else if (c.mesh.position.z > 14) releaseCoin(i);
+  }
+
+  // Move and test each crossing pedestrian independently.
+  if (!gameOver) {
+    for (let i = pedestrians.length - 1; i >= 0; i--) {
+      const ped = pedestrians[i];
+      const previousZ = ped.mesh.position.z;
+      ped.mesh.position.x -= ped.direction * ped.crossSpeed * dt;
+      ped.mesh.position.z += speed * dt;
+
+      const zOverlap = previousZ <= 1.2 && ped.mesh.position.z >= -1.2;
+      const xOverlap = Math.abs(x - ped.mesh.position.x) < 0.78;
+      if (zOverlap && xOverlap) {
+        endGame();
+        break;
+      }
+
+      if (Math.abs(ped.mesh.position.x) > 7.2 || ped.mesh.position.z > 14) {
+        releasePedestrian(ped);                        // back into the pool
+        pedestrians.splice(i, 1);
+      }
+    }
+  }
+
+  if (gameOver) {
+    renderer.render(scene, camera);
+    return;
+  }
+
+  // Choose which pose to show
+  if (blender) updateBlenderPlayer(dt);                  // STEP 10: the Blender character plays its own clips
+  else if (slideT > 0) poseSlide(hero);
+  else if (py > 0) poseJump(hero);
+  else animateRun(hero, performance.now() / 1000, speed);
+  // Set vertical position directly; never add jump height repeatedly.
+  if (slideT > 0) hero.root.position.y = 0;
+  else if (py > 0) hero.root.position.y = py;
+  else hero.root.position.y = 0;
+
+  // The camera follows the player a little, so the view feels alive
+  camera.position.x = x * 0.4;
+  camera.lookAt(x * 0.4, 1.6, -8);
+  renderer.render(scene, camera);
+
+  // Show FPS, draw calls and triangles (the brief asks for these)
+  fps += (1 / Math.max(dt, 0.001) - fps) * 0.05;
+  timer += dt;
+  if (timer > 0.4) {
+    timer = 0;
+    const r = renderer.info.render;
+    info.textContent = `Score ${score}  (Best ${Math.max(best, score)})\nFPS ${fps.toFixed(0)}\nSpeed ${speed.toFixed(1)}\nDraw calls ${r.calls}\nTriangles ${r.triangles}\nCoins ${coinCount}\nIn use ${obstacles.length + pedestrians.length + coinList.length} / ${POOL_TOTAL}\nGeometries ${renderer.info.memory.geometries}\nPlayer: ${blender ? 'Blender model' : 'stand-in shapes'}\nBlender models: ${Object.keys(fromBlender).join(', ') || 'none yet (stand-ins)'}\nQuality ${Math.round(100 * pr / MAX_PR)}% (${autoQuality ? 'auto' : 'full'})`;
+    if (perfShown) perfEl.textContent = perfReport();
+  }
+});
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  fitCamera();                                          // STEP 16: portrait or landscape
+});
+</script>
+</body>
+</html>
